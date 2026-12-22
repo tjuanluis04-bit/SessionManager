@@ -28,6 +28,7 @@ data class Project(
     val status: ProjectStatus = ProjectStatus.NO_IDEAS,
     val priority: Priority = Priority.MEDIUM,
     val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val workSessions: Int = 0,
     val createdAt: Long,
     val updatedAt: Long,
 )

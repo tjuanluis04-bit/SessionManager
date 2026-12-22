@@ -43,12 +43,12 @@ internal val statusOptions = ProjectStatus.entries.map { IndicatorOption(it, it.
 
 @Composable
 fun ProjectRow(
-    project: Project, onEdit: () -> Unit, onDelete: () -> Unit, onStatus: (ProjectStatus) -> Unit,
+    project: Project, onEdit: () -> Unit, onDelete: () -> Unit, onChange: (Project) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Editar proyecto", onClick = onEdit)
         .padding(start = 8.dp, top = 4.dp, end = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Indicator(project.status, statusOptions, "Estado de ${project.name}", 36.dp, onStatus)
+        Indicator(project.status, statusOptions, "Estado de ${project.name}", 36.dp) { onChange(project.copy(status = it)) }
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             Text(project.name, style = MaterialTheme.typography.titleSmall)
             Text("${project.status.label}, prioridad ${project.priority.label.lowercase()}",
@@ -59,6 +59,10 @@ fun ProjectRow(
         }
         TextButton(onDelete) { Text("Eliminar") }
     }
+    if (project.status == ProjectStatus.WORKING)
+        WorkCounter(project.workSessions, Modifier.padding(start = 72.dp, end = 8.dp)) {
+            onChange(project.copy(workSessions = it))
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +73,7 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
     var notes by rememberSaveable(project.id) { mutableStateOf(project.notes) }
     var status by rememberSaveable(project.id) { mutableStateOf(project.status) }
     var priority by rememberSaveable(project.id) { mutableStateOf(project.priority) }
+    var worked by rememberSaveable(project.id) { mutableStateOf(project.workSessions) }
     var tried by rememberSaveable(project.id) { mutableStateOf(false) }
 
     AlertDialog(
@@ -93,6 +98,7 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
                         Text(option.label)
                     }
                 }
+                if (status == ProjectStatus.WORKING) WorkCounter(worked) { worked = it }
                 Text("Prioridad", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Priority.entries.forEach {
@@ -110,7 +116,8 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
                 tried = true
                 if (name.isNotBlank()) {
                     val edited = project.copy(name = name.trim(), description = description.trim(),
-                        notes = notes, status = status, priority = priority)
+                        notes = notes, status = status, priority = priority,
+                        workSessions = worked)
                     // Sin cambios no se toca la fecha de modificación.
                     if (edited == project) onDismiss() else onSave(edited)
                 }
@@ -118,6 +125,18 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun WorkCounter(count: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (count == 1) "1 sesión de trabajo" else "$count sesiones de trabajo",
+            Modifier.weight(1f), color = ProjectStatus.WORKING.color)
+        IconButton({ onChange(count - 1) }, enabled = count > 0) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        IconButton({ onChange(count + 1) }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+    }
 }
 
 internal fun date(millis: Long) =

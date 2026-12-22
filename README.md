@@ -2,6 +2,7 @@
 
 ## Estado
 Fases 1 (estructura), 2 (sesiones), 3 (proyectos), 4 (indicadores), 5 (horarios), 6 (notificaciones) y 7 (búsqueda): código escrito, **sin probar en un dispositivo**.
+Añadido: icono propio, exportar/importar (JSON) y contador de sesiones de trabajo (base v2 con migración).
 Pendientes: 8 historial y notas, 9 avanzadas, 10 personalización, 11 pruebas, 12 optimización y APK.
 
 ## Arquitectura (MVVM)
@@ -19,7 +20,7 @@ Compose -> ViewModel (StateFlow) -> Repository -> Room
 - Alarmas exactas: en Android 13+ usa USE_EXACT_ALARM (Google Play lo restringe; aquí se instala el APK).
 - Tras "Forzar detención" no hay avisos hasta volver a abrir la app.
 - El ahorro de batería de algunas marcas puede retrasar avisos.
-- Desinstalar borra los datos (la exportación queda para la fase 9).
+- Desinstalar borra los datos: exporta antes una copia (JSON sin cifrar).
 - `debug.p12` es una firma personal: usar repositorio privado.
 
 ## Errores conocidos

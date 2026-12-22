@@ -2,6 +2,8 @@ package com.sessionmanager.app.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sessionmanager.app.notifications.ResetAlarms
 import kotlinx.coroutines.flow.Flow
 
@@ -29,15 +31,40 @@ interface SessionDao {
 
     @Delete
     suspend fun deleteProject(project: Project)
+
+    @Query("DELETE FROM sessions")
+    suspend fun deleteAll()
+
+    @Insert
+    suspend fun insertSession(session: Session): Long
+
+    @Insert
+    suspend fun insertProject(project: Project)
+
+    /** Todo o nada: si algo falla se conservan los datos anteriores. */
+    @Transaction
+    suspend fun replaceAll(data: List<SessionWithProjects>) {
+        deleteAll()
+        data.forEach { item ->
+            val id = insertSession(item.session.copy(id = 0))
+            item.projects.forEach { insertProject(it.copy(id = 0, sessionId = id)) }
+        }
+    }
 }
 
-@Database(entities = [Session::class, Project::class], version = 1, exportSchema = false)
+@Database(entities = [Session::class, Project::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun sessionDao(): SessionDao
 
     companion object {
+        private val addWorkSessions = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) =
+                db.execSQL("ALTER TABLE projects ADD COLUMN workSessions INTEGER NOT NULL DEFAULT 0")
+        }
+
         fun build(context: Context) =
-            Room.databaseBuilder(context, AppDatabase::class.java, "sessions.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "sessions.db")
+                .addMigrations(addWorkSessions).build()
     }
 }
 
@@ -51,6 +78,12 @@ class SessionRepository(private val dao: SessionDao, private val alarms: ResetAl
     suspend fun delete(session: Session) {
         dao.delete(session)
         alarms.cancel(session.id)
+    }
+    suspend fun replaceAll(data: List<SessionWithProjects>) {
+        val old = dao.all()
+        dao.replaceAll(data)
+        old.forEach { alarms.cancel(it.id) }
+        restoreAlarms(notifyMissed = false)
     }
     suspend fun restoreAlarms(notifyMissed: Boolean) =
         dao.all().forEach { alarms.schedule(it, notifyMissed) }

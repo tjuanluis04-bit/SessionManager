@@ -40,7 +40,7 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = Colo
 @Composable
 fun SessionsScreen(viewModel: SessionsViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     // null = cerrado, 0 = sesión nueva, otro = id en edición
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -52,12 +52,12 @@ fun SessionsScreen(viewModel: SessionsViewModel) {
     var projectId by rememberSaveable { mutableStateOf(0L) }
     var deletingProjectId by rememberSaveable { mutableStateOf<Long?>(null) }
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(error) {
-        error?.let { snackbar.showSnackbar(it); viewModel.errorShown() }
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); viewModel.messageShown() }
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Sesiones") }) },
+        topBar = { TopAppBar(title = { Text("Sesiones") }, actions = { BackupMenu(viewModel, sessions.size) }) },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (state is UiState.Ready)
@@ -88,7 +88,7 @@ fun SessionsScreen(viewModel: SessionsViewModel) {
                             onProject = { projectSessionId = id; projectId = it },
                             onDeleteProject = { deletingProjectId = it.id },
                             onChange = viewModel::save,
-                            onStatus = { p, status -> viewModel.saveProject(p.copy(status = status)) })
+                            onProjectChange = viewModel::saveProject)
                     }
                 }
                 }
@@ -186,7 +186,7 @@ private fun Message(text: String, modifier: Modifier) =
 private fun SessionCard(
     item: SessionWithProjects, total: Int, searching: Boolean, onEdit: () -> Unit, onDelete: () -> Unit,
     onProject: (Long) -> Unit, onDeleteProject: (Project) -> Unit,
-    onChange: (Session) -> Unit, onStatus: (Project, ProjectStatus) -> Unit,
+    onChange: (Session) -> Unit, onProjectChange: (Project) -> Unit,
 ) = Card(Modifier.fillMaxWidth()) {
     val session = item.session
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -221,9 +221,7 @@ private fun SessionCard(
             .sortedWith(compareByDescending<Project> { it.priority }.thenBy { it.name.lowercase() })
             .forEach { project ->
                 key(project.id) {
-                    ProjectRow(project, { onProject(project.id) }, { onDeleteProject(project) }) {
-                        onStatus(project, it)
-                    }
+                    ProjectRow(project, { onProject(project.id) }, { onDeleteProject(project) }, onProjectChange)
                 }
             }
         TextButton({ onProject(0L) }, Modifier.padding(horizontal = 8.dp)) { Text("+ Añadir proyecto") }
