@@ -6,18 +6,22 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sessionmanager.app.notifications.ResetAlarms
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 @Dao
 interface SessionDao {
     @Transaction
-    @Query("SELECT * FROM sessions ORDER BY name COLLATE NOCASE")
+    @Query("SELECT * FROM sessions")
     fun observeAll(): Flow<List<SessionWithProjects>>
 
     @Query("SELECT * FROM sessions")
     suspend fun all(): List<Session>
 
-    @Query("SELECT * FROM sessions WHERE id = :id")
-    suspend fun find(id: Long): Session?
+    @Query("SELECT * FROM sessions WHERE resetAt IS NOT NULL AND resetAt <= :now")
+    suspend fun due(now: Long): List<Session>
+
+    @Query("UPDATE sessions SET available = 1, resetAt = NULL WHERE id = :id AND resetAt = :resetAt")
+    suspend fun release(id: Long, resetAt: Long): Int
 
     // Upsert y no REPLACE: reemplazar la fila borraría en cascada sus proyectos.
     @Upsert
@@ -69,8 +73,9 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 class SessionRepository(private val dao: SessionDao, private val alarms: ResetAlarms) {
-    val sessions = dao.observeAll()
-    suspend fun find(id: Long) = dao.find(id)
+    val sessions = dao.observeAll().map { all ->
+        all.sortedWith(compareBy<SessionWithProjects> { naturalKey(it.session.name) }.thenBy { it.session.id })
+    }
     suspend fun save(session: Session) {
         dao.save(session)
         if (session.id != 0L) alarms.schedule(session)
@@ -83,10 +88,18 @@ class SessionRepository(private val dao: SessionDao, private val alarms: ResetAl
         val old = dao.all()
         dao.replaceAll(data)
         old.forEach { alarms.cancel(it.id) }
-        restoreAlarms(notifyMissed = false)
+        restoreAlarms()
     }
-    suspend fun restoreAlarms(notifyMissed: Boolean) =
-        dao.all().forEach { alarms.schedule(it, notifyMissed) }
+    suspend fun restoreAlarms() {
+        applyDueResets()
+        dao.all().forEach(alarms::schedule)
+    }
+    /** Pone en verde las sesiones cuya hora llegó; release() evita avisar dos veces. */
+    suspend fun applyDueResets() {
+        dao.due(System.currentTimeMillis()).forEach {
+            if (dao.release(it.id, it.resetAt!!) == 1 && it.notificationsEnabled) alarms.show(it)
+        }
+    }
     suspend fun saveProject(project: Project) {
         val now = System.currentTimeMillis()
         val created = if (project.id == 0L) now else project.createdAt

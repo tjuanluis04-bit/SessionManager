@@ -10,30 +10,26 @@ import com.sessionmanager.app.data.Session
 import kotlinx.coroutines.*
 
 private const val CHANNEL = "reset"
-private const val EXTRA_ID = "sessionId"
 
 class ResetAlarms(private val context: Context) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
-    private val shown = context.getSharedPreferences("shown", Context.MODE_PRIVATE)
 
     // El id de sesión es el requestCode: reprogramar sustituye la alarma anterior.
     private fun alarmIntent(id: Long) = PendingIntent.getBroadcast(
-        context, id.toInt(),
-        Intent(context, AlarmReceiver::class.java).putExtra(EXTRA_ID, id),
+        context, id.toInt(), Intent(context, AlarmReceiver::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    fun schedule(session: Session, notifyMissed: Boolean = false) {
+    /** Se programa aunque el aviso esté apagado: la alarma también pone la sesión en verde. */
+    fun schedule(session: Session) {
         val at = session.resetAt
-        if (!session.notificationsEnabled || at == null) return cancel(session.id)
-        if (at > System.currentTimeMillis()) {
-            notifications.cancel(session.id.toInt())
-            val pending = alarmIntent(session.id)
-            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-        } else if (notifyMissed) show(session)
+        if (at == null || at <= System.currentTimeMillis()) return alarms.cancel(alarmIntent(session.id))
+        notifications.cancel(session.id.toInt())
+        val pending = alarmIntent(session.id)
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
 
     fun cancel(id: Long) {
@@ -41,41 +37,29 @@ class ResetAlarms(private val context: Context) {
         notifications.cancel(id.toInt())
     }
 
-    /** Avisa una sola vez por cada hora definida. */
     fun show(session: Session) {
-        val at = session.resetAt ?: return
-        if (!session.notificationsEnabled || shown.getLong("${session.id}", 0) == at) return
         notifications.createNotificationChannel(NotificationChannel(
             CHANNEL, "Horas de restablecimiento", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(context, CHANNEL)
+        notifications.notify(session.id.toInt(), Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Hora alcanzada: ${session.name}")
-            .setContentText("Comprueba en Claude si ya puedes usarla.")
+            .setContentTitle("Ya disponible: ${session.name}")
+            .setContentText("Llegó la hora de restablecimiento que anotaste.")
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .build()
-        notifications.notify(session.id.toInt(), notification)
-        if (notifications.areNotificationsEnabled())
-            shown.edit().putLong("${session.id}", at).apply()
+            .build())
     }
 }
 
 class AlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = inBackground(context) { app ->
-        // Se relee la base: la sesión pudo cambiar o borrarse.
-        app.repository.find(intent.getLongExtra(EXTRA_ID, 0))
-            ?.takeIf { (it.resetAt ?: Long.MAX_VALUE) <= System.currentTimeMillis() + 60_000 }
-            ?.let(app.alarms::show)
-    }
+    override fun onReceive(context: Context, intent: Intent) =
+        inBackground(context) { it.repository.applyDueResets() }
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = inBackground(context) {
-        it.repository.restoreAlarms(notifyMissed = true)
-    }
+    override fun onReceive(context: Context, intent: Intent) =
+        inBackground(context) { it.repository.restoreAlarms() }
 }
 
 private fun BroadcastReceiver.inBackground(context: Context, block: suspend (SessionApp) -> Unit) {

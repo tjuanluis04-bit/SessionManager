@@ -19,74 +19,95 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.sessionmanager.app.data.Session
 import java.util.Calendar
 import kotlinx.coroutines.delay
 
-/** La hora solo informa: la disponibilidad nunca cambia sola. */
 @Composable
-fun ResetSection(session: Session, onChange: (Session) -> Unit) {
+fun ResetSection(
+    session: Session, clock: State<Long>, blocked: Boolean,
+    onChange: (Session) -> Unit, onAskPermission: () -> Unit, onDue: () -> Unit,
+) {
     val context = LocalContext.current
     val resetAt = session.resetAt
-    val now = rememberNow(resetAt)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        when {
-            resetAt == null ->
-                Text("Sin hora de restablecimiento", style = MaterialTheme.typography.bodySmall)
-            resetAt <= now -> {
-                Text("Hora alcanzada: ${date(resetAt)}. Comprueba en Claude si ya puedes usar la sesión.")
-                Button({ onChange(session.copy(available = true, resetAt = null)) }) {
-                    Text("Confirmar disponible")
-                }
-            }
-            else -> {
-                Text("Faltan ${remaining(resetAt - now)}", style = MaterialTheme.typography.titleMedium)
-                Text("Restablecimiento: ${date(resetAt)}", style = MaterialTheme.typography.bodySmall)
-            }
+        if (resetAt == null) {
+            Text("Sin hora de restablecimiento", style = MaterialTheme.typography.bodySmall)
+        } else {
+            val day = remember(resetAt) { date(resetAt) }
+            Countdown(resetAt, clock, onDue)
+            Text("Disponible el $day", style = MaterialTheme.typography.bodySmall)
         }
     }
     Row(Modifier.padding(horizontal = 8.dp)) {
-        TextButton({ pickDateTime(context, resetAt) { onChange(session.copy(resetAt = it)) } }) {
-            Text(if (resetAt == null) "Definir hora" else "Cambiar hora")
-        }
+        TextButton({
+            pickDateTime(context, resetAt) {
+                onAskPermission()
+                onChange(session.copy(resetAt = it, available = false, notificationsEnabled = true))
+            }
+        }) { Text(if (resetAt == null) "Definir hora" else "Cambiar hora") }
         if (resetAt != null)
             TextButton({ onChange(session.copy(resetAt = null)) }) { Text("Quitar hora") }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) onChange(session.copy(notificationsEnabled = true))
-        else Toast.makeText(context, "Activa las notificaciones en Ajustes.", Toast.LENGTH_LONG).show()
-    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Avisarme a esa hora", Modifier.weight(1f))
-        Switch(session.notificationsEnabled, { on ->
-            if (on && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
-                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else onChange(session.copy(notificationsEnabled = on))
+        Switch(session.notificationsEnabled, {
+            if (it) onAskPermission()
+            onChange(session.copy(notificationsEnabled = it))
         })
     }
-    if (session.notificationsEnabled &&
-        !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+    if (session.notificationsEnabled && blocked)
         Text("Las notificaciones de la app están desactivadas en Ajustes.",
             Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }
 
-/** Reloj por segundo, solo con la app visible y mientras falte tiempo. */
+/** Único lugar que lee el reloj: cada segundo solo se redibuja este texto. */
 @Composable
-private fun rememberNow(until: Long?): Long {
+private fun Countdown(resetAt: Long, clock: State<Long>, onDue: () -> Unit) {
+    val left = resetAt - clock.value
+    if (left <= 0) LaunchedEffect(resetAt) { onDue() }
+    Text("Faltan ${remaining(left.coerceAtLeast(0))}", style = MaterialTheme.typography.titleMedium)
+}
+
+/** Un solo reloj para toda la pantalla, detenido si la app no está visible. */
+@Composable
+fun rememberClock(): State<Long> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val now by produceState(System.currentTimeMillis(), until, lifecycle) {
+    return produceState(System.currentTimeMillis(), lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 value = System.currentTimeMillis()
-                if (until == null || value >= until) break
                 delay(1000 - value % 1000)
             }
         }
     }
-    return now
+}
+
+@Composable
+fun rememberNotificationAsker(): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (!it) Toast.makeText(context, "Activa las notificaciones en Ajustes.", Toast.LENGTH_LONG).show()
+    }
+    return {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
+@Composable
+fun rememberNotificationsBlocked(): Boolean {
+    val context = LocalContext.current
+    var blocked by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        blocked = !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
+    return blocked
 }
 
 private fun pickDateTime(context: Context, current: Long?, onPicked: (Long) -> Unit) {

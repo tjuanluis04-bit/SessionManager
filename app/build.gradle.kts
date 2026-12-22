@@ -11,8 +11,8 @@ android {
         applicationId = "com.sessionmanager.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 10
+        versionName = "0.10.0"
     }
     // Firma fija: permite actualizar el APK sin desinstalar (y sin perder datos).
     signingConfigs {
@@ -21,6 +21,16 @@ android {
             storePassword = "android"; keyAlias = "debug"; keyPassword = "android"
         }
     }
+    // El workflow compila "debug": se optimiza como versión final para evitar tirones.
+    buildTypes {
+        getByName("debug") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    lint { checkReleaseBuilds = false }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

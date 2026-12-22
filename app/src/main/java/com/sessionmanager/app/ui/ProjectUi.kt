@@ -139,5 +139,6 @@ private fun WorkCounter(count: Int, modifier: Modifier = Modifier, onChange: (In
     }
 }
 
-internal fun date(millis: Long) =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))
+private val dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+
+internal fun date(millis: Long): String = dateFormat.format(Date(millis))

@@ -33,7 +33,7 @@ class SessionsViewModel(private val repository: SessionRepository) : ViewModel()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     // Recupera las alarmas si el sistema las eliminó (p. ej., tras forzar detención).
-    init { viewModelScope.launch { runCatching { repository.restoreAlarms(notifyMissed = false) } } }
+    init { viewModelScope.launch { runCatching { repository.restoreAlarms() } } }
 
     // Estado de Compose: el campo de texto se actualiza sin retardo.
     var filters by mutableStateOf(Filters())
@@ -45,6 +45,7 @@ class SessionsViewModel(private val repository: SessionRepository) : ViewModel()
     fun save(session: Session) = write("No se pudo guardar la sesión.") { repository.save(session) }
     fun delete(session: Session) = write("No se pudo eliminar la sesión.") { repository.delete(session) }
 
+    fun applyDue() = write("No se pudo actualizar la sesión.") { repository.applyDueResets() }
     fun saveProject(project: Project) = write("No se pudo guardar el proyecto.") { repository.saveProject(project) }
     fun deleteProject(project: Project) = write("No se pudo eliminar el proyecto.") { repository.deleteProject(project) }
 

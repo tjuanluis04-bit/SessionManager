@@ -3,6 +3,7 @@
 ## Estado
 Fases 1 (estructura), 2 (sesiones), 3 (proyectos), 4 (indicadores), 5 (horarios), 6 (notificaciones) y 7 (búsqueda): código escrito, **sin probar en un dispositivo**.
 Añadido: icono propio, exportar/importar (JSON) y contador de sesiones de trabajo (base v2 con migración).
+También: verde automático al llegar la hora (cambia la regla original de confirmar a mano), etiqueta Google/Proton, orden natural y APK optimizado.
 Pendientes: 8 historial y notas, 9 avanzadas, 10 personalización, 11 pruebas, 12 optimización y APK.
 
 ## Arquitectura (MVVM)

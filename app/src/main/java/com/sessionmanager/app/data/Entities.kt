@@ -33,6 +33,11 @@ data class Project(
     val updatedAt: Long,
 )
 
+private val digits = Regex("\\d+")
+
+/** Clave de orden natural: "2" va antes que "10". */
+fun naturalKey(text: String) = digits.replace(text.lowercase()) { it.value.padStart(12, '0') }
+
 data class SessionWithProjects(
     @Embedded val session: Session,
     @Relation(parentColumn = "id", entityColumn = "sessionId") val projects: List<Project>,
