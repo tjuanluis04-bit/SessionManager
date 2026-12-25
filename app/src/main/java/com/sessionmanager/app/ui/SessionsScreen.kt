@@ -29,15 +29,20 @@ import com.sessionmanager.app.data.ProjectStatus
 import com.sessionmanager.app.data.Session
 import com.sessionmanager.app.data.SessionWithProjects
 import com.sessionmanager.app.data.naturalKey
+import com.sessionmanager.app.data.providerOf
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.platform.LocalContext
 
-// Tarjetas negras sobre fondo gris para que resalten los colores de estado.
+// Tarjetas negras sobre fondo naranja para que resalten los colores de estado.
 private val Colors = darkColorScheme(
     primary = Color(0xFF9DB4FF),
-    background = Color(0xFF424246), surface = Color(0xFF424246),
+    background = Color(0xFFB9540C), surface = Color(0xFFB9540C),
     surfaceContainerHighest = Color.Black, // tarjetas
     surfaceContainerHigh = Color(0xFF141416), surfaceContainer = Color(0xFF141416), // diálogos y menús
     primaryContainer = Color.Black, onPrimaryContainer = Color.White,
-    secondaryContainer = Color.Black, onSecondaryContainer = Color.White,
+    secondaryContainer = Color.White, onSecondaryContainer = Color.Black,
 )
 
 @Composable
@@ -62,12 +67,17 @@ fun SessionsScreen(viewModel: SessionsViewModel) {
     val clock = rememberClock()
     val askPermission = rememberNotificationAsker()
     val blocked = rememberNotificationsBlocked()
+    val prefs = LocalContext.current.getSharedPreferences("ui", 0)
+    var columns by remember { mutableStateOf(prefs.getInt("columns", 1)) }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); viewModel.messageShown() }
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Sesiones") }, actions = { BackupMenu(viewModel, sessions.size) }) },
+        topBar = { TopAppBar(title = { Text("Sesiones") }, actions = {
+            ViewMenu(columns) { columns = it; prefs.edit().putInt("columns", it).apply() }
+            BackupMenu(viewModel, sessions.size)
+        }) },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             if (state is UiState.Ready)
@@ -86,7 +96,8 @@ fun SessionsScreen(viewModel: SessionsViewModel) {
                     val visible = remember(list, filters) { applyFilters(list, filters) }
                     FilterBar(filters) { viewModel.filters = it }
                     if (visible.isEmpty())
-                        TextButton({ viewModel.filters = Filters() }, Modifier.padding(horizontal = 16.dp)) {
+                        TextButton({ viewModel.filters = Filters() }, Modifier.padding(horizontal = 16.dp),
+                            colors = onOrange()) {
                             Text("Sin resultados. Quitar filtros")
                         }
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp),
@@ -99,7 +110,7 @@ fun SessionsScreen(viewModel: SessionsViewModel) {
                             onDeleteProject = { deletingProjectId = it.id },
                             onChange = viewModel::save,
                             onProjectChange = viewModel::saveProject,
-                            clock = clock, blocked = blocked, onAskPermission = askPermission,
+                            columns = columns, clock = clock, blocked = blocked, onAskPermission = askPermission,
                             onDue = { viewModel.applyDue() })
                     }
                 }
@@ -199,7 +210,7 @@ private fun SessionCard(
     item: SessionWithProjects, total: Int, searching: Boolean, onEdit: () -> Unit, onDelete: () -> Unit,
     onProject: (Long) -> Unit, onDeleteProject: (Project) -> Unit,
     onChange: (Session) -> Unit, onProjectChange: (Project) -> Unit,
-    clock: State<Long>, blocked: Boolean, onAskPermission: () -> Unit, onDue: () -> Unit,
+    columns: Int, clock: State<Long>, blocked: Boolean, onAskPermission: () -> Unit, onDue: () -> Unit,
 ) = Card(Modifier.fillMaxWidth()) {
     val session = item.session
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -212,12 +223,13 @@ private fun SessionCard(
         Indicator(session.available, availabilityOptions, "Disponibilidad de ${session.name}", 48.dp) {
             onChange(session.copy(available = it))
         }
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(session.name, style = MaterialTheme.typography.titleMedium)
             Email(session.email)
             val availability = availabilityOptions.first { it.value == session.available }
             Text(availability.label, color = availability.color, style = MaterialTheme.typography.labelLarge)
         }
+        providerOf(session.email)?.let { ProviderIcon(it, 32.dp, Modifier.align(Alignment.Top)) }
     }
     ResetSection(session, clock, blocked, onChange, onAskPermission, onDue)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -226,33 +238,34 @@ private fun SessionCard(
             Text("Proyectos ($count) ${if (open) "▴" else "▾"}")
         }
         Spacer(Modifier.weight(1f))
-        TextButton(onDelete) { Text("Eliminar") }
-        TextButton(onEdit) { Text("Editar") }
+        IconButton(onDelete) { Icon(Icons.Default.Delete, "Eliminar cuenta") }
+        IconButton(onEdit) { Icon(Icons.Default.Edit, "Editar cuenta") }
     }
     if (open) {
         val sorted = remember(item.projects) {
             item.projects.sortedWith(compareByDescending<Project> { it.priority }.thenBy { naturalKey(it.name) })
         }
-        sorted.forEach { project ->
-                key(project.id) {
-                    ProjectRow(project, { onProject(project.id) }, { onDeleteProject(project) }, onProjectChange)
+        sorted.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { project ->
+                    key(project.id) {
+                        Column(Modifier.weight(1f)) {
+                            val edit = { onProject(project.id) }
+                            val delete = { onDeleteProject(project) }
+                            if (columns == 1) ProjectRow(project, edit, delete, onProjectChange)
+                            else ProjectTile(project, edit, delete, onProjectChange)
+                        }
+                    }
                 }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
         TextButton({ onProject(0L) }, Modifier.padding(horizontal = 8.dp)) { Text("+ Añadir proyecto") }
     }
 }
 
-/** Correo en amarillo con etiqueta del proveedor según el dominio. */
+/** Correo en amarillo; el proveedor se indica con el icono de la esquina. */
 @Composable
 private fun Email(email: String) {
     Text(email, color = Color(0xFFFDE047), style = MaterialTheme.typography.bodyMedium)
-    val provider = when (email.substringAfterLast('@').lowercase()) {
-        "gmail.com", "googlemail.com" -> "Google" to Color(0xFF8AB4F8)
-        "proton.me", "protonmail.com", "protonmail.ch", "pm.me" -> "Proton" to Color(0xFFC4A7FF)
-        else -> null
-    }
-    if (provider != null)
-        Text(provider.first, color = provider.second, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.border(1.dp, provider.second, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 2.dp))
 }

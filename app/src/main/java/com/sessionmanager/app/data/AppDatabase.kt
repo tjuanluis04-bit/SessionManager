@@ -56,7 +56,7 @@ interface SessionDao {
     }
 }
 
-@Database(entities = [Session::class, Project::class], version = 2, exportSchema = false)
+@Database(entities = [Session::class, Project::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun sessionDao(): SessionDao
 
@@ -66,9 +66,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE projects ADD COLUMN workSessions INTEGER NOT NULL DEFAULT 0")
         }
 
+        private val addNewAndReady = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN isNew INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN readyWith TEXT")
+            }
+        }
+
         fun build(context: Context) =
             Room.databaseBuilder(context, AppDatabase::class.java, "sessions.db")
-                .addMigrations(addWorkSessions).build()
+                .addMigrations(addWorkSessions, addNewAndReady).build()
     }
 }
 
@@ -103,7 +110,9 @@ class SessionRepository(private val dao: SessionDao, private val alarms: ResetAl
     suspend fun saveProject(project: Project) {
         val now = System.currentTimeMillis()
         val created = if (project.id == 0L) now else project.createdAt
-        dao.saveProject(project.copy(createdAt = created, updatedAt = now))
+        // La estrella de "nuevo" se quita al pasar a trabajando.
+        dao.saveProject(project.copy(createdAt = created, updatedAt = now,
+            isNew = project.isNew && project.status != ProjectStatus.WORKING))
     }
     suspend fun deleteProject(project: Project) = dao.deleteProject(project)
 }

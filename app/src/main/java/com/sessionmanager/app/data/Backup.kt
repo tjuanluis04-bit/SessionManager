@@ -20,7 +20,8 @@ object Backup {
                     JSONObject()
                         .put("name", p.name).put("description", p.description).put("notes", p.notes)
                         .put("status", p.status.name).put("priority", p.priority.name)
-                        .put("workSessions", p.workSessions)
+                        .put("workSessions", p.workSessions).put("isNew", p.isNew)
+                        .put("readyWith", p.readyWith?.name ?: JSONObject.NULL)
                         .put("createdAt", p.createdAt).put("updatedAt", p.updatedAt)
                 }))
         }))
@@ -43,7 +44,8 @@ object Backup {
                     description = p.getString("description"), notes = p.getString("notes"),
                     status = ProjectStatus.valueOf(p.getString("status")),
                     priority = Priority.valueOf(p.getString("priority")),
-                    workSessions = p.getInt("workSessions"),
+                    workSessions = p.getInt("workSessions"), isNew = p.optBoolean("isNew"),
+                    readyWith = if (p.isNull("readyWith")) null else ReadyWith.valueOf(p.getString("readyWith")),
                     createdAt = p.getLong("createdAt"), updatedAt = p.getLong("updatedAt"),
                 )
             })

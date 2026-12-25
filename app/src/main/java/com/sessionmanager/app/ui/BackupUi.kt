@@ -19,7 +19,7 @@ fun BackupMenu(viewModel: SessionsViewModel, current: Int) {
         if (it != null) viewModel.readBackup(resolver, it)
     }
     Box {
-        TextButton({ open = true }) { Text("Datos ⋮") }
+        TextButton({ open = true }, colors = onOrange()) { Text("Datos ⋮") }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Exportar datos") }, onClick = {
                 open = false

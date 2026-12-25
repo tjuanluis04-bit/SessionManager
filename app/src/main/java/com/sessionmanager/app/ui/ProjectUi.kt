@@ -1,6 +1,8 @@
 package com.sessionmanager.app.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import com.sessionmanager.app.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +41,12 @@ internal val Priority.label get() = when (this) {
     Priority.HIGH -> "Alta"
 }
 
-internal val statusOptions = ProjectStatus.entries.map { IndicatorOption(it, it.label, it.color) }
+internal val statusOptions = ProjectStatus.entries.map { IndicatorOption(it, it.label, it.color, it.orb) }
+private val ProjectStatus.orb get() = when (this) {
+    ProjectStatus.UPDATE_WRITTEN -> R.drawable.orb_green
+    ProjectStatus.WORKING -> R.drawable.orb_orange
+    ProjectStatus.NO_IDEAS -> R.drawable.orb_white
+}
 
 @Composable
 fun ProjectRow(
@@ -57,8 +64,13 @@ fun ProjectRow(
                 Text(project.description, style = MaterialTheme.typography.bodySmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        TextButton(onDelete) { Text("Eliminar") }
+        if (project.status == ProjectStatus.UPDATE_WRITTEN) StarButton(project, onChange)
+        IconButton(onDelete) { Icon(Icons.Default.Delete, "Eliminar proyecto") }
     }
+    if (project.status == ProjectStatus.UPDATE_WRITTEN)
+        ReadyPicker(project.readyWith, Modifier.padding(start = 64.dp)) {
+            onChange(project.copy(readyWith = it))
+        }
     if (project.status == ProjectStatus.WORKING)
         WorkCounter(project.workSessions, Modifier.padding(start = 72.dp, end = 8.dp)) {
             onChange(project.copy(workSessions = it))
@@ -74,6 +86,8 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
     var status by rememberSaveable(project.id) { mutableStateOf(project.status) }
     var priority by rememberSaveable(project.id) { mutableStateOf(project.priority) }
     var worked by rememberSaveable(project.id) { mutableStateOf(project.workSessions) }
+    var isNew by rememberSaveable(project.id) { mutableStateOf(project.isNew) }
+    var ready by rememberSaveable(project.id) { mutableStateOf(project.readyWith) }
     var tried by rememberSaveable(project.id) { mutableStateOf(false) }
 
     AlertDialog(
@@ -94,9 +108,16 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
                         .padding(vertical = 8.dp),
                         Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         RadioButton(status == option, onClick = null)
-                        Dot(option.color)
+                        Dot(option.orb)
                         Text(option.label)
                     }
+                }
+                if (status == ProjectStatus.UPDATE_WRITTEN) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(isNew, { isNew = it })
+                        Text("★ Proyecto nuevo")
+                    }
+                    ReadyPicker(ready) { ready = it }
                 }
                 if (status == ProjectStatus.WORKING) WorkCounter(worked) { worked = it }
                 Text("Prioridad", style = MaterialTheme.typography.labelLarge)
@@ -117,7 +138,7 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
                 if (name.isNotBlank()) {
                     val edited = project.copy(name = name.trim(), description = description.trim(),
                         notes = notes, status = status, priority = priority,
-                        workSessions = worked)
+                        workSessions = worked, isNew = isNew, readyWith = ready)
                     // Sin cambios no se toca la fecha de modificación.
                     if (edited == project) onDismiss() else onSave(edited)
                 }
@@ -128,7 +149,7 @@ fun ProjectEditor(project: Project, onDismiss: () -> Unit, onSave: (Project) -> 
 }
 
 @Composable
-private fun WorkCounter(count: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
+internal fun WorkCounter(count: Int, modifier: Modifier = Modifier, onChange: (Int) -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(if (count == 1) "1 sesión de trabajo" else "$count sesiones de trabajo",
             Modifier.weight(1f), color = ProjectStatus.WORKING.color)
